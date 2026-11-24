@@ -1,0 +1,40 @@
+# Oкружение
+.env
+.env.*
+!.env.example
+
+# Данные рантайма и кэши ML
+audio_cache/
+chroma_data/
+faiss_index/
+pg_data/
+*.ogg
+*.wav
+*.mp3
+*.png
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Логи и временные файлы
+*.log
+tmp/
+temp/
+
+# IDE и ОС
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
