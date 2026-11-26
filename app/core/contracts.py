@@ -26,7 +26,6 @@ class EntityType(str, Enum):
 
 
 class BossProfile(BaseModel):
-    """Профиль руководителя — настраивается через /setup без кода."""
     id: int
     telegram_id: int
     name: str
@@ -36,7 +35,6 @@ class BossProfile(BaseModel):
 
 
 class MailRule(BaseModel):
-    """Правило разбора почты конкретного руководителя."""
     id: int
     boss_id: int
     description: str
@@ -44,7 +42,6 @@ class MailRule(BaseModel):
 
 
 class BossEdit(BaseModel):
-    """Запись о правке руководителя для персонализации аватара."""
     entity_type: EntityType
     original_text: str
     edited_text: str
@@ -53,7 +50,6 @@ class BossEdit(BaseModel):
 
 
 class CalendarEvent(BaseModel):
-    """Событие из календаря на день."""
     title: str
     start_time: datetime
     end_time: datetime
@@ -62,7 +58,6 @@ class CalendarEvent(BaseModel):
 
 
 class IncomingEmail(BaseModel):
-    """Входящее письмо, выгруженное твоим почтовым воркером."""
     message_id: str
     sender_email: str
     sender_name: str
@@ -72,7 +67,6 @@ class IncomingEmail(BaseModel):
 
 
 class EmailDecision(BaseModel):
-    """Вердикт ИИ по входящему письму."""
     action: EmailAction
     priority: int = Field(ge=1, le=3, description="1 — срочно, 2 — обычно, 3 — низкий")
     reason: str
@@ -81,7 +75,6 @@ class EmailDecision(BaseModel):
 
 
 class PendingDecision(BaseModel):
-    """Карточка решения, которое ждёт именно руководителя."""
     id: int
     source: EntityType
     title: str
@@ -91,7 +84,6 @@ class PendingDecision(BaseModel):
 
 
 class TaskItem(BaseModel):
-    """Задача, поставленная по итогам утверждённого протокола."""
     title: str
     assignee_name: str
     assignee_email: str
@@ -99,7 +91,6 @@ class TaskItem(BaseModel):
 
 
 class MeetingItem(BaseModel):
-    """Встреча для отправки приглашения (.ics / Outlook)."""
     title: str
     participants_emails: list[str]
     start_time: datetime
@@ -108,7 +99,6 @@ class MeetingItem(BaseModel):
 
 
 class ProtocolDraft(BaseModel):
-    """Черновик протокола встречи, который уходит руководителю на утверждение."""
     meeting_title: str
     meeting_date: datetime
     participants_emails: list[str]
@@ -129,7 +119,6 @@ class AIAgentProtocol(Protocol):
         pending_decisions: list[PendingDecision],
         recent_edits: list[BossEdit],
     ) -> str:
-        """Пункт 1: собирает текст утреннего плана дня и блок решений для Telegram."""
         ...
 
     async def classify_email(
@@ -139,7 +128,6 @@ class AIAgentProtocol(Protocol):
         rules: list[MailRule],
         recent_edits: list[BossEdit],
     ) -> EmailDecision:
-        """Пункт 2: решает по правилам — ответить самому или передать руководителю."""
         ...
 
     async def generate_protocol(
@@ -151,7 +139,6 @@ class AIAgentProtocol(Protocol):
         prev_protocol_text: str | None,
         recent_edits: list[BossEdit],
     ) -> ProtocolDraft:
-        """Пункт 4: формирует новый протокол с учётом прошлого протокола и истории правок."""
         ...
 
     async def apply_boss_edit(
@@ -162,14 +149,12 @@ class AIAgentProtocol(Protocol):
         boss_comment: str,
         recent_edits: list[BossEdit],
     ) -> str:
-        """Пункт 6: переписывает черновик письма/протокола по правке руководителя."""
         ...
 
     async def extract_actions_from_protocol(
         self,
         protocol_text: str,
     ) -> tuple[list[TaskItem], list[MeetingItem]]:
-        """Пункт 5: извлекает финальные задачи и встречи из утверждённого текста протокола."""
         ...
 
 
@@ -179,7 +164,6 @@ class AIAgentProtocol(Protocol):
 
 class BotNotifierProtocol(Protocol):
     async def send_protocol_for_approval(self, boss_id: int, protocol_id: int) -> None:
-        """Отправляет руководителю в Telegram черновик протокола с кнопками утверждения."""
         ...
 
 
@@ -188,8 +172,6 @@ class BotNotifierProtocol(Protocol):
 
 
 class MockAIAgent:
-    """Рабочая заглушка: позволяет полностью прогнать бота, БД и почту без LLM."""
-
     async def build_morning_brief(
         self,
         boss: BossProfile,
