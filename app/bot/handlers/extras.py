@@ -1,5 +1,6 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from aiogram import Router
 from aiogram.filters import Command, CommandObject
@@ -13,8 +14,10 @@ from aiogram.types import (
 )
 from icalendar import Calendar, Event
 
+from app.core.config import settings
 from app.db.repository import Repository
 from app.db.session import async_session_factory
+from app.services.calendar_ics import _to_ics_utc
 
 router = Router()
 
@@ -27,15 +30,19 @@ class BriefCb(CallbackData, prefix="brief"):
     task_id: int
 
 
-def _next_workday(hour: int, minute: int = 0) -> datetime:
-    day = datetime.now() + timedelta(days=1)
+def _now_local(tz_name: str | None = None) -> datetime:
+    return datetime.now(ZoneInfo(tz_name or settings.timezone))
+
+
+def _next_workday(hour: int, minute: int = 0, tz_name: str | None = None) -> datetime:
+    day = _now_local(tz_name) + timedelta(days=1)
     while day.weekday() >= 5:
         day += timedelta(days=1)
     return day.replace(hour=hour, minute=minute, second=0, microsecond=0)
 
 
-def _next_monday(hour: int, minute: int = 0) -> datetime:
-    now = datetime.now()
+def _next_monday(hour: int, minute: int = 0, tz_name: str | None = None) -> datetime:
+    now = _now_local(tz_name)
     days_ahead = (7 - now.weekday()) % 7 or 7
     day = now + timedelta(days=days_ahead)
     return day.replace(hour=hour, minute=minute, second=0, microsecond=0)
@@ -53,12 +60,16 @@ def _build_focus_ics(
     cal.add("version", "2.0")
     cal.add("method", "PUBLISH")
 
+
+    start_utc = _to_ics_utc(start)
+    end_utc = start_utc + timedelta(minutes=duration_minutes)
+
     event = Event()
     event.add("uid", f"{uuid4()}@lagrange-twin")
     event.add("summary", title)
-    event.add("dtstart", start)
-    event.add("dtend", start + timedelta(minutes=duration_minutes))
-    event.add("dtstamp", datetime.now())
+    event.add("dtstart", start_utc)
+    event.add("dtend", end_utc)
+    event.add("dtstamp", datetime.now(timezone.utc))
     event.add("description", description)
     event.add("status", "CONFIRMED")
     event.add("transp", "OPAQUE")

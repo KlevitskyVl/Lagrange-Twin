@@ -123,8 +123,9 @@ async def cmd_demo(message: Message, bot: Bot) -> None:
 async def cb_decision_approve(callback: CallbackQuery, callback_data: DecisionCb) -> None:
     async with async_session_factory() as session:
         repo = Repository(session)
+        boss = await repo.get_boss_by_tg(callback.from_user.id)
         item = await repo.get_decision(callback_data.decision_id)
-        if not item:
+        if not boss or not item or item.boss_id != boss.id:
             await callback.answer("Карточка не найдена", show_alert=True)
             return
         await repo.set_decision_status(item.id, "approved")
@@ -140,8 +141,9 @@ async def cb_decision_approve(callback: CallbackQuery, callback_data: DecisionCb
 async def cb_decision_reject(callback: CallbackQuery, callback_data: DecisionCb) -> None:
     async with async_session_factory() as session:
         repo = Repository(session)
+        boss = await repo.get_boss_by_tg(callback.from_user.id)
         item = await repo.get_decision(callback_data.decision_id)
-        if not item:
+        if not boss or not item or item.boss_id != boss.id:
             await callback.answer("Карточка не найдена", show_alert=True)
             return
         await repo.set_decision_status(item.id, "rejected")
@@ -155,10 +157,18 @@ async def cb_decision_reject(callback: CallbackQuery, callback_data: DecisionCb)
 async def cb_decision_edit(
     callback: CallbackQuery, callback_data: DecisionCb, state: FSMContext
 ) -> None:
+    async with async_session_factory() as session:
+        repo = Repository(session)
+        boss = await repo.get_boss_by_tg(callback.from_user.id)
+        item = await repo.get_decision(callback_data.decision_id)
+        if not boss or not item or item.boss_id != boss.id:
+            await callback.answer("Карточка не найдена", show_alert=True)
+            return
+
     await state.set_state(EditStates.waiting_comment)
-    await state.update_data(entity_type=EntityType.DECISION.value, entity_id=callback_data.decision_id)
+    await state.update_data(entity_type=EntityType.DECISION.value, entity_id=item.id)
     if callback.message:
         await callback.message.answer(
-            f"Напишите, что поправить в решении #{callback_data.decision_id}:"
+            f"Напишите, что поправить в решении #{item.id}:"
         )
     await callback.answer()
