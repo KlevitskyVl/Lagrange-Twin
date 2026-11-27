@@ -1,6 +1,6 @@
 from datetime import datetime
-from sqlalchemy import desc, func, or_, select, update
-from sqlalchemy import desc, select, update
+
+from sqlalchemy import delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.contracts import (
@@ -434,3 +434,12 @@ class Repository:
             .limit(limit)
         )
         return list(res.scalars().all())
+
+    async def clear_mail_rules(self, boss_id: int, action: EmailAction) -> None:
+        await self.session.execute(
+            delete(MailRuleModel).where(
+                MailRuleModel.boss_id == boss_id,
+                MailRuleModel.action == action.value,
+            )
+        )
+        await self.session.commit()
