@@ -1,11 +1,13 @@
 import logging
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from aiogram import Bot
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.bot.handlers.morning import send_morning_digest
 from app.bot.keyboards import decision_kb
+from app.core.config import settings
 from app.core.contracts import AIAgentProtocol, EmailAction, EntityType
 from app.db.repository import Repository
 from app.db.session import async_session_factory
@@ -47,11 +49,17 @@ async def check_incoming_emails(
                 decision = await agent.classify_email(boss, mail, rules, recent_edits)
 
                 if decision.action == EmailAction.AUTO_APPROVE:
-                    await mail_client.send_email(
+                    sent = await mail_client.send_email(
                         to_emails=[mail.sender_email],
                         subject=f"Re: {mail.subject}",
                         body=decision.draft_reply,
                     )
+                    if not sent:
+                        logger.warning(
+                            "Автоответ для %s не отправлен, письмо оставлено необработанным",
+                            mail.sender_email,
+                        )
+                        continue
                     logger.info("Автоответ для %s по теме %s", mail.sender_email, mail.subject)
 
                 elif decision.action == EmailAction.ESCALATE_TO_BOSS:
@@ -117,7 +125,7 @@ async def check_due_tasks(bot: Bot, mail_client: MailClient) -> None:
 def create_scheduler(
     bot: Bot, agent: AIAgentProtocol, mail_client: MailClient
 ) -> AsyncIOScheduler:
-    scheduler = AsyncIOScheduler()
+    scheduler = AsyncIOScheduler(timezone=ZoneInfo(settings.timezone))
     scheduler.add_job(run_morning_digests, "cron", hour=9, minute=0, args=[bot, agent])
     scheduler.add_job(
         check_incoming_emails, "interval", minutes=2, args=[bot, agent, mail_client]

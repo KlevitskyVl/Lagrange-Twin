@@ -17,8 +17,9 @@ async def cb_protocol_approve(
 ) -> None:
     async with async_session_factory() as session:
         repo = Repository(session)
+        boss = await repo.get_boss_by_tg(callback.from_user.id)
         protocol = await repo.get_protocol(callback_data.protocol_id)
-        if not protocol:
+        if not boss or not protocol or protocol.boss_id != boss.id:
             await callback.answer("Протокол не найден", show_alert=True)
             return
 
@@ -43,10 +44,18 @@ async def cb_protocol_approve(
 async def cb_protocol_edit(
     callback: CallbackQuery, callback_data: ProtocolCb, state: FSMContext
 ) -> None:
+    async with async_session_factory() as session:
+        repo = Repository(session)
+        boss = await repo.get_boss_by_tg(callback.from_user.id)
+        protocol = await repo.get_protocol(callback_data.protocol_id)
+        if not boss or not protocol or protocol.boss_id != boss.id:
+            await callback.answer("Протокол не найден", show_alert=True)
+            return
+
     await state.set_state(EditStates.waiting_comment)
-    await state.update_data(entity_type=EntityType.PROTOCOL.value, entity_id=callback_data.protocol_id)
+    await state.update_data(entity_type=EntityType.PROTOCOL.value, entity_id=protocol.id)
     if callback.message:
         await callback.message.answer(
-            f"Напишите, что изменить в протоколе #{callback_data.protocol_id}:"
+            f"Напишите, что изменить в протоколе #{protocol.id}:"
         )
     await callback.answer()

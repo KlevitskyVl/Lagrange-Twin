@@ -4,12 +4,13 @@ import imaplib
 import logging
 import smtplib
 from datetime import datetime
-from email.header import decode_header
+from email import encoders
+from email.header import Header, decode_header
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import parseaddr, parsedate_to_datetime
-from email import encoders
+from zoneinfo import ZoneInfo
 
 from app.core.config import settings
 from app.core.contracts import IncomingEmail
@@ -46,6 +47,20 @@ def _extract_body(msg: email.message.Message) -> str:
     return payload.decode(msg.get_content_charset() or "utf-8", errors="replace")
 
 
+def _parse_date(raw_date: str | None) -> datetime:
+    tz = ZoneInfo(settings.timezone)
+    try:
+        dt = parsedate_to_datetime(raw_date) if raw_date else None
+    except (TypeError, ValueError):
+        dt = None
+
+    if dt is None:
+        return datetime.now(tz).replace(tzinfo=None)
+    if dt.tzinfo is not None:
+        return dt.astimezone(tz).replace(tzinfo=None)
+    return dt
+
+
 class MailClient:
     def __init__(self) -> None:
         self.imap_host = settings.mail_imap_host
@@ -78,10 +93,14 @@ class MailClient:
             logger.info("SMTP не настроен, пропуск отправки: to=%s subject=%s", recipients, subject)
             return False
 
-        await asyncio.to_thread(
-            self._send_sync, recipients, subject, body, ics_content, ics_filename
-        )
-        return True
+        try:
+            await asyncio.to_thread(
+                self._send_sync, recipients, subject, body, ics_content, ics_filename
+            )
+            return True
+        except Exception:
+            logger.exception("Ошибка отправки письма: to=%s subject=%s", recipients, subject)
+            return False
 
     def _send_sync(
         self,
@@ -94,7 +113,7 @@ class MailClient:
         msg = MIMEMultipart("mixed")
         msg["From"] = self.user
         msg["To"] = ", ".join(recipients)
-        msg["Subject"] = subject
+        msg["Subject"] = Header(subject, "utf-8")
         msg.attach(MIMEText(body, "plain", "utf-8"))
 
         if ics_content:
@@ -117,11 +136,15 @@ class MailClient:
     async def fetch_unread(self, limit: int = 10) -> list[IncomingEmail]:
         if not self.is_imap_configured:
             return []
-        return await asyncio.to_thread(self._fetch_unread_sync, limit)
+        try:
+            return await asyncio.to_thread(self._fetch_unread_sync, limit)
+        except Exception:
+            logger.exception("Ошибка чтения входящей почты по IMAP")
+            return []
 
     def _fetch_unread_sync(self, limit: int) -> list[IncomingEmail]:
         result: list[IncomingEmail] = []
-        with imaplib.IMAP4_SSL(self.imap_host) as client:
+        with imaplib.IMAP4_SSL(self.imap_host, timeout=15) as client:
             client.login(self.user, self.password)
             client.select("INBOX")
             status, data = client.search(None, "UNSEEN")
@@ -130,7 +153,7 @@ class MailClient:
 
             uid_list = data[0].split()[-limit:]
             for uid in uid_list:
-                status, msg_data = client.fetch(uid, "(RFC822)")
+                status, msg_data = client.fetch(uid, "(BODY.PEEK[])")
                 if status != "OK" or not msg_data or not isinstance(msg_data[0], tuple):
                     continue
 
@@ -141,9 +164,7 @@ class MailClient:
                 sender_name = _decode_mime(raw_name) or sender_email
                 subject = _decode_mime(msg.get("Subject")) or "(без темы)"
                 body = _extract_body(msg).strip()
-
-                raw_date = msg.get("Date")
-                received_at = parsedate_to_datetime(raw_date).replace(tzinfo=None) if raw_date else datetime.now()
+                received_at = _parse_date(msg.get("Date"))
 
                 result.append(
                     IncomingEmail(

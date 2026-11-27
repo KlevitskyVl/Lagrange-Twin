@@ -3,6 +3,7 @@ from pydantic import Field
 import os
 from dotenv import load_dotenv
 
+
 load_dotenv()
 class DatabaseSettings(BaseSettings):
     host: str
@@ -24,7 +25,7 @@ class MailSettings(BaseSettings):
 
 class Settings(BaseSettings):
     bot_token: str = os.getenv("TG_BOT_TOKEN")
-
+    timezone: str = "Europe/Moscow"
     db: DatabaseSettings = Field(default_factory=DatabaseSettings)
     mail: MailSettings = Field(default_factory=MailSettings)
 
