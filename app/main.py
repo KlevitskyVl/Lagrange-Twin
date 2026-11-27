@@ -8,6 +8,7 @@ from app.core.config import settings
 from app.core.contracts import MockAIAgent
 from app.db.session import init_db
 
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -15,6 +16,7 @@ logging.basicConfig(
 
 
 async def main() -> None:
+    
     if not settings.bot_token:
         raise RuntimeError("BOT_TOKEN не задан в .env")
 
