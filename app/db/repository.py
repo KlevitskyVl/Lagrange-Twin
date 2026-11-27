@@ -1,5 +1,5 @@
 from datetime import datetime
-
+from sqlalchemy import desc, func, or_, select, update
 from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -327,3 +327,110 @@ class Repository:
     async def mark_email_processed(self, boss_id: int, message_id: str) -> None:
         self.session.add(ProcessedEmailModel(boss_id=boss_id, message_id=message_id))
         await self.session.commit()
+
+    async def get_weekly_stats(self, boss_id: int, since: datetime) -> dict[str, int]:
+        async def _count(stmt) -> int:
+            res = await self.session.execute(stmt)
+            return int(res.scalar_one())
+
+        return {
+            "emails_processed": await _count(
+                select(func.count(ProcessedEmailModel.id)).where(
+                    ProcessedEmailModel.boss_id == boss_id,
+                    ProcessedEmailModel.processed_at >= since,
+                )
+            ),
+            "decisions_total": await _count(
+                select(func.count(DecisionModel.id)).where(
+                    DecisionModel.boss_id == boss_id,
+                    DecisionModel.created_at >= since,
+                )
+            ),
+            "decisions_email": await _count(
+                select(func.count(DecisionModel.id)).where(
+                    DecisionModel.boss_id == boss_id,
+                    DecisionModel.source == EntityType.EMAIL.value,
+                    DecisionModel.created_at >= since,
+                )
+            ),
+            "decisions_approved": await _count(
+                select(func.count(DecisionModel.id)).where(
+                    DecisionModel.boss_id == boss_id,
+                    DecisionModel.status == "approved",
+                    DecisionModel.created_at >= since,
+                )
+            ),
+            "protocols_total": await _count(
+                select(func.count(ProtocolModel.id)).where(
+                    ProtocolModel.boss_id == boss_id,
+                    ProtocolModel.created_at >= since,
+                )
+            ),
+            "protocols_approved": await _count(
+                select(func.count(ProtocolModel.id)).where(
+                    ProtocolModel.boss_id == boss_id,
+                    ProtocolModel.status == "approved",
+                    ProtocolModel.created_at >= since,
+                )
+            ),
+            "tasks_total": await _count(
+                select(func.count(TaskModel.id)).where(
+                    TaskModel.boss_id == boss_id,
+                    TaskModel.created_at >= since,
+                )
+            ),
+            "tasks_open": await _count(
+                select(func.count(TaskModel.id)).where(
+                    TaskModel.boss_id == boss_id,
+                    TaskModel.status == "open",
+                )
+            ),
+            "edits_count": await _count(
+                select(func.count(BossEditModel.id)).where(
+                    BossEditModel.boss_id == boss_id,
+                    BossEditModel.created_at >= since,
+                )
+            ),
+        }
+
+    async def get_task(self, task_id: int) -> TaskModel | None:
+        return await self.session.get(TaskModel, task_id)
+
+    async def get_employee_tasks(self, boss_id: int, query: str) -> list[TaskModel]:
+        pattern = f"%{query.strip()}%"
+        res = await self.session.execute(
+            select(TaskModel)
+            .where(
+                TaskModel.boss_id == boss_id,
+                or_(
+                    TaskModel.assignee_name.ilike(pattern),
+                    TaskModel.assignee_email.ilike(pattern),
+                ),
+            )
+            .order_by(TaskModel.deadline)
+        )
+        return list(res.scalars().all())
+
+    async def get_boss_assignees(self, boss_id: int) -> list[TaskModel]:
+        res = await self.session.execute(
+            select(TaskModel)
+            .where(TaskModel.boss_id == boss_id)
+            .order_by(desc(TaskModel.created_at))
+        )
+        seen: set[str] = set()
+        unique: list[TaskModel] = []
+        for task in res.scalars().all():
+            key = task.assignee_email.lower()
+            if key not in seen:
+                seen.add(key)
+                unique.append(task)
+        return unique
+
+    async def get_recent_protocols(self, boss_id: int, limit: int = 20) -> list[ProtocolModel]:
+        res = await self.session.execute(
+            select(ProtocolModel)
+            .where(ProtocolModel.boss_id == boss_id)
+            .order_by(desc(ProtocolModel.meeting_date))
+            .limit(limit)
+        )
+        return list(res.scalars().all())
