@@ -14,7 +14,7 @@ router = Router()
 
 
 def get_thread_config(user_id: int) -> dict[str, Any]:
-    return {"configurable": {"thread_id": f"tg_{user_id}"}}
+    return {"configurable": {"thread_id": f"tg_{user_id}", "user_id": user_id}}
 
 
 def extract_reply_text(result: dict[str, Any]) -> str:

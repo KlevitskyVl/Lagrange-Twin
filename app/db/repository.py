@@ -37,6 +37,7 @@ class Repository:
             telegram_id=row.telegram_id,
             name=row.name,
             email=row.email,
+            mail_password=row.mail_password or "",
             tone_of_voice=row.tone_of_voice,
             extra_instructions=row.extra_instructions,
         )
@@ -48,6 +49,7 @@ class Repository:
         email: str,
         tone_of_voice: str,
         extra_instructions: str = "",
+        mail_password: str | None = None,
     ) -> BossProfile:
         res = await self.session.execute(
             select(BossModel).where(BossModel.telegram_id == telegram_id)
@@ -58,6 +60,7 @@ class Repository:
                 telegram_id=telegram_id,
                 name=name,
                 email=email,
+                mail_password=mail_password or "",
                 tone_of_voice=tone_of_voice,
                 extra_instructions=extra_instructions,
             )
@@ -67,6 +70,8 @@ class Repository:
             boss.email = email
             boss.tone_of_voice = tone_of_voice
             boss.extra_instructions = extra_instructions
+            if mail_password is not None:
+                boss.mail_password = mail_password
 
         await self.session.commit()
         await self.session.refresh(boss)

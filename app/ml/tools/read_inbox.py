@@ -3,8 +3,9 @@ import imaplib
 from email.header import decode_header
 
 from langchain.tools import tool
+from langchain_core.runnables import RunnableConfig
 
-from app.core.config import settings
+from app.ml.tools.mail_creds import get_user_mail_creds
 
 
 def _decode_str(value: str | None) -> str:
@@ -37,11 +38,15 @@ def _extract_body(msg: email.message.Message) -> str:
 
 
 @tool
-def read_inbox(limit: int = 5) -> str:
-    """Read the latest emails from the inbox."""
+def read_inbox(config: RunnableConfig, limit: int = 5) -> str:
+    """Read the latest emails from the user's inbox."""
+    creds = get_user_mail_creds(config)
+    if not creds.user or not creds.password:
+        return "Почта не подключена. Укажите email и пароль приложения в /setup."
+
     try:
-        with imaplib.IMAP4_SSL(settings.mail.imap_host) as mail:
-            mail.login(settings.mail.smtp_user, settings.mail.smtp_password)
+        with imaplib.IMAP4_SSL(creds.imap_host) as mail:
+            mail.login(creds.user, creds.password)
             mail.select("INBOX")
 
             _, data = mail.search(None, "ALL")
@@ -68,4 +73,4 @@ def read_inbox(limit: int = 5) -> str:
 
             return "\n\n---\n\n".join(output) if output else "No readable emails found."
     except Exception as exc:
-        return f"Failed to read inbox: {exc}"
+        return f"Failed to read inbox ({creds.user}): {exc}"

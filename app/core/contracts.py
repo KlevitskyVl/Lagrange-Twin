@@ -30,6 +30,7 @@ class BossProfile(BaseModel):
     telegram_id: int
     name: str
     email: str
+    mail_password: str = ""
     tone_of_voice: str = "Деловой, краткий, без воды"
     extra_instructions: str = ""
 

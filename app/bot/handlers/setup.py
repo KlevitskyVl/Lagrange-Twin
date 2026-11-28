@@ -134,9 +134,13 @@ def _menu_kb() -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(
+                    text="🔑 Пароль почты",
+                    callback_data=SetupMenuCb(action="mail_password").pack(),
+                ),
+                InlineKeyboardButton(
                     text="🎭 Стиль общения",
                     callback_data=SetupMenuCb(action="tone").pack(),
-                )
+                ),
             ],
             [
                 InlineKeyboardButton(
@@ -157,7 +161,7 @@ async def _ask_wizard_step(message: Message, state: FSMContext, step: str) -> No
     if step == "name":
         await state.set_state(SetupStates.name)
         await message.answer(
-            "Шаг 1/5 · 👤 Как подписывать письма и протоколы от вашего имени?\n\n"
+            "Шаг 1/6 · 👤 Как подписывать письма и протоколы от вашего имени?\n\n"
             "На что это влияет:\n"
             "• В письмах партнёрам: «С уважением, Иван Петрович»\n"
             "• В протоколах и ответах команде: «Утвердил: Иван»\n\n"
@@ -169,18 +173,31 @@ async def _ask_wizard_step(message: Message, state: FSMContext, step: str) -> No
     if step == "email":
         await state.set_state(SetupStates.email)
         await message.answer(
-            "Шаг 2/5 · 📧 Укажите рабочий email руководителя (например: ivan.petrov@company.ru).\n\n"
+            "Шаг 2/6 · 📧 Укажите рабочий email (например: ivan.petrov@yandex.ru).\n\n"
             "На что это влияет:\n"
-            "• Этот ящик агент отслеживает по почтовым правилам\n"
-            "• На него приходят копии протоколов и .ics-приглашения в Outlook",
+            "• С этого ящика агент будет читать входящие и отправлять письма\n"
+            "• На него приходят копии протоколов и .ics-приглашения",
             reply_markup=_back_kb("⚙️ В меню настроек"),
+        )
+        return
+
+    if step == "mail_password":
+        await state.set_state(SetupStates.mail_password)
+        await message.answer(
+            "Шаг 3/6 · 🔑 Введите пароль приложения от вашей почты.\n\n"
+            "Где взять:\n"
+            "• Яндекс: id.yandex.ru → Безопасность → Пароли приложений → Почта\n"
+            "• Mail.ru / Gmail: Настройки безопасности → Пароли для внешних приложений\n\n"
+            "Сообщение с паролем будет сразу удалено из чата. "
+            "Если пока не хотите подключать почту — нажмите «Пропустить»:",
+            reply_markup=_skip_kb("skip_mail_password"),
         )
         return
 
     if step == "tone":
         await state.set_state(SetupStates.tone)
         await message.answer(
-            "Шаг 3/5 · 🎭 Выберите стиль общения или напишите свой вариант.\n\n"
+            "Шаг 4/6 · 🎭 Выберите стиль общения или напишите свой вариант.\n\n"
             "Примеры ответа на письмо о согласовании счёта:\n"
             "• 💼 Деловой: «Добрый день! Счёт проверил и согласовал, передаю в оплату. Прошу прислать подтверждение до 18:00.»\n"
             "• ⚡ Краткий: «Согласовано. В оплату сегодня, статус к 18:00.»\n"
@@ -192,7 +209,7 @@ async def _ask_wizard_step(message: Message, state: FSMContext, step: str) -> No
     if step == "auto":
         await state.set_state(SetupStates.auto_rule)
         await message.answer(
-            "Шаг 4/5 · 🤖 На какие письма отвечать автоматически без вашего участия?\n\n"
+            "Шаг 5/6 · 🤖 На какие письма отвечать автоматически без вашего участия?\n\n"
             "Примеры правил:\n"
             "• «Запросы статусов от внутренних команд и подтверждения типовых встреч»\n"
             "• «Вопросы по регламентам и стандартным SLA»\n\n"
@@ -204,7 +221,7 @@ async def _ask_wizard_step(message: Message, state: FSMContext, step: str) -> No
     if step == "escalate":
         await state.set_state(SetupStates.escalate_rule)
         await message.answer(
-            "Шаг 5/5 · 🚨 Какие письма обязательно присылать вам на согласование?\n\n"
+            "Шаг 6/6 · 🚨 Какие письма обязательно присылать вам на согласование?\n\n"
             "Примеры правил:\n"
             "• «Договоры, бюджеты, счета и скидки выше 10%»\n"
             "• «Кадровые вопросы, эскалации от партнёров и пометка СРОЧНО»\n\n"
@@ -225,6 +242,7 @@ async def _activate_from_draft(telegram_id: int, state: FSMContext) -> bool:
             telegram_id=telegram_id,
             name=draft["name"],
             email=draft["email"],
+            mail_password=draft.get("mail_password", ""),
             tone_of_voice=draft.get("tone") or DEFAULT_TONE,
         )
         for rule in draft.get("auto_rules", []):
@@ -255,6 +273,7 @@ async def _render_menu(telegram_id: int, state: FSMContext) -> tuple[str, Inline
     if boss:
         name = boss.name
         email = boss.email
+        has_pwd = bool(boss.mail_password)
         tone = boss.tone_of_voice
         auto_rules = [r.description for r in rules if r.action == EmailAction.AUTO_APPROVE]
         esc_rules = [r.description for r in rules if r.action == EmailAction.ESCALATE_TO_BOSS]
@@ -263,6 +282,7 @@ async def _render_menu(telegram_id: int, state: FSMContext) -> tuple[str, Inline
         draft = await state.get_data()
         name = draft.get("name") or "не указано"
         email = draft.get("email") or "не указано"
+        has_pwd = bool(draft.get("mail_password"))
         tone = draft.get("tone") or f"{DEFAULT_TONE} (по умолчанию)"
         auto_rules = draft.get("auto_rules", [])
         esc_rules = draft.get("escalate_rules", [])
@@ -271,6 +291,7 @@ async def _render_menu(telegram_id: int, state: FSMContext) -> tuple[str, Inline
             "Заполни нужные пункты ниже — профиль сохранится автоматически, как только укажешь имя и email:"
         )
 
+    pwd_text = "задан ✅" if has_pwd else "не задан"
     auto_text = "; ".join(auto_rules) if auto_rules else "не заданы"
     esc_text = "; ".join(esc_rules) if esc_rules else "не заданы"
 
@@ -278,6 +299,7 @@ async def _render_menu(telegram_id: int, state: FSMContext) -> tuple[str, Inline
         f"{status_line}\n\n"
         f"👤 Обращение: {name}\n"
         f"📧 Email: {email}\n"
+        f"🔑 Пароль почты: {pwd_text}\n"
         f"🎭 Стиль: {tone}\n"
         f"🤖 Автоответы: {auto_text}\n"
         f"🚨 На согласование: {esc_text}"
@@ -291,6 +313,7 @@ async def _save_value(
     *,
     name: str | None = None,
     email: str | None = None,
+    mail_password: str | None = None,
     tone: str | None = None,
     auto_rule: str | None = None,
     escalate_rule: str | None = None,
@@ -300,11 +323,17 @@ async def _save_value(
         boss = await repo.get_boss_by_tg(telegram_id)
 
         if boss:
-            if name is not None or email is not None or tone is not None:
+            if (
+                name is not None
+                or email is not None
+                or mail_password is not None
+                or tone is not None
+            ):
                 await repo.upsert_boss(
                     telegram_id=telegram_id,
                     name=name if name is not None else boss.name,
                     email=email if email is not None else boss.email,
+                    mail_password=mail_password,
                     tone_of_voice=tone if tone is not None else boss.tone_of_voice,
                     extra_instructions=boss.extra_instructions,
                 )
@@ -320,6 +349,8 @@ async def _save_value(
             draft["name"] = name
         if email is not None:
             draft["email"] = email
+        if mail_password is not None:
+            draft["mail_password"] = mail_password
         if tone is not None:
             draft["tone"] = tone
         if auto_rule:
@@ -332,6 +363,7 @@ async def _save_value(
                 telegram_id=telegram_id,
                 name=draft["name"],
                 email=draft["email"],
+                mail_password=draft.get("mail_password", ""),
                 tone_of_voice=draft.get("tone") or DEFAULT_TONE,
             )
             for rule in draft.get("auto_rules", []):
@@ -369,7 +401,7 @@ async def cmd_start(message: Message) -> None:
     else:
         await message.answer(
             "Профиль руководителя ещё не настроен.\n"
-            "Запусти /setup — пройдём быструю анкету из 5 вопросов."
+            "Запусти /setup — пройдём быструю анкету из 6 вопросов."
         )
 
 
@@ -383,10 +415,9 @@ async def cmd_setup(message: Message, state: FSMContext) -> None:
 
     await state.clear()
 
-    # Неактивированному пользователю сразу запускаем анкету из 5 шагов
     if not boss:
         await state.update_data(onboarding=True)
-        await message.answer("👋 Быстрая настройка профиля — 5 коротких вопросов (можно пропустить необязательные).")
+        await message.answer("👋 Быстрая настройка профиля — 6 коротких вопросов (необязательные можно пропустить).")
         await _ask_wizard_step(message, state, "name")
         return
 
@@ -402,7 +433,12 @@ async def cb_setup_menu(
 ) -> None:
     action = callback_data.action
 
-    # Пропуски шагов во время анкеты
+    if action == "skip_mail_password":
+        if callback.message:
+            await _ask_wizard_step(callback.message, state, "tone")
+        await callback.answer("Пропущено")
+        return
+
     if action == "skip_tone":
         await state.update_data(tone=DEFAULT_TONE)
         if callback.message:
@@ -428,7 +464,6 @@ async def cb_setup_menu(
         await state.update_data(onboarding=False)
         await state.set_state(None)
 
-        # Если имя и email уже ввели до выхода в меню — сразу активируем профиль
         activated = False
         if was_onboarding:
             activated = await _activate_from_draft(callback.from_user.id, state)
@@ -459,10 +494,23 @@ async def cb_setup_menu(
     if action == "email":
         await state.set_state(SetupStates.email)
         prompt = (
-            "📧 Укажите рабочий email руководителя (например: ivan.petrov@company.ru).\n\n"
+            "📧 Укажите рабочий email руководителя (например: ivan.petrov@yandex.ru).\n\n"
             "На что это влияет:\n"
-            "• Этот ящик агент отслеживает по почтовым правилам\n"
-            "• На него приходят копии протоколов и .ics-приглашения в Outlook"
+            "• Этот ящик агент использует для чтения и отправки писем\n"
+            "• На него приходят копии протоколов и .ics-приглашения"
+        )
+        if callback.message:
+            await callback.message.answer(prompt, reply_markup=_back_kb())
+        await callback.answer()
+        return
+
+    if action == "mail_password":
+        await state.set_state(SetupStates.mail_password)
+        prompt = (
+            "🔑 Отправьте пароль приложения от вашего почтового ящика.\n\n"
+            "• Яндекс: id.yandex.ru → Безопасность → Пароли приложений → Почта\n"
+            "• Mail.ru / Gmail: Безопасность → Пароли приложений\n\n"
+            "Сообщение с паролем будет сразу удалено из чата."
         )
         if callback.message:
             await callback.message.answer(prompt, reply_markup=_back_kb())
@@ -507,8 +555,6 @@ async def cb_setup_menu(
         if is_auto:
             prompt = (
                 "🤖 На какие письма отвечать автоматически без вашего участия?\n\n"
-                "Как это работает:\n"
-                "Агент сам отвечает по базе знаний и записывает сэкономленное время в /stats, не отвлекая вас в Telegram.\n\n"
                 "Примеры правил:\n"
                 "• «Запросы статусов от внутренних команд и подтверждения типовых встреч»\n"
                 "• «Вопросы по регламентам и стандартным SLA»\n\n"
@@ -517,8 +563,6 @@ async def cb_setup_menu(
         else:
             prompt = (
                 "🚨 Какие письма обязательно присылать вам на согласование?\n\n"
-                "Как это работает:\n"
-                "Агент НЕ отправляет письмо сам — он готовит черновик и присылает сюда карточку с кнопками «Утвердить / Поправить / Отклонить».\n\n"
                 "Примеры правил:\n"
                 "• «Договоры, бюджеты, счета и скидки выше 10%»\n"
                 "• «Кадровые вопросы, эскалации от партнёров и пометка СРОЧНО»\n\n"
@@ -617,7 +661,7 @@ async def setup_email(message: Message, state: FSMContext) -> None:
     email = (message.text or "").strip()
     if not _is_valid_email(email):
         await message.answer(
-            "Похоже, это не email. Проверь, что есть «@» и домен (например, boss@company.ru), и отправь ещё раз:",
+            "Похоже, это не email. Проверь, что есть «@» и домен (например, boss@yandex.ru), и отправь ещё раз:",
             reply_markup=_back_kb(),
         )
         return
@@ -625,12 +669,45 @@ async def setup_email(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     if data.get("onboarding"):
         await state.update_data(email=email)
-        await _ask_wizard_step(message, state, "tone")
+        await _ask_wizard_step(message, state, "mail_password")
         return
 
     status = await _save_value(message.from_user.id, state, email=email)
     text, kb = await _render_menu(message.from_user.id, state)
     await message.answer(f"{status}\n\n{text}", reply_markup=kb)
+
+
+@router.message(SetupStates.mail_password, F.text, ~F.text.startswith("/"))
+async def setup_mail_password(message: Message, state: FSMContext) -> None:
+    if not message.from_user:
+        return
+    pwd = (message.text or "").strip()
+
+    # Сразу удаляем сообщение пользователя, чтобы пароль не остался в истории чата
+    try:
+        await message.delete()
+    except Exception:
+        pass
+
+    if len(pwd) < 4 or not pwd.isascii():
+        await message.answer(
+            "Пароль приложения должен содержать только латинские символы/цифры. Попробуйте ещё раз:",
+            reply_markup=_skip_kb("skip_mail_password")
+            if (await state.get_data()).get("onboarding")
+            else _back_kb(),
+        )
+        return
+
+    data = await state.get_data()
+    if data.get("onboarding"):
+        await state.update_data(mail_password=pwd)
+        await message.answer("🔒 Пароль почты сохранён (сообщение удалено из чата).")
+        await _ask_wizard_step(message, state, "tone")
+        return
+
+    status = await _save_value(message.from_user.id, state, mail_password=pwd)
+    text, kb = await _render_menu(message.from_user.id, state)
+    await message.answer(f"🔒 {status} Сообщение с паролем удалено.\n\n{text}", reply_markup=kb)
 
 
 @router.message(SetupStates.tone, F.text, ~F.text.startswith("/"))

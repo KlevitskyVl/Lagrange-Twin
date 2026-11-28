@@ -103,3 +103,15 @@ class ProcessedEmailModel(Base):
     boss_id: Mapped[int] = mapped_column(ForeignKey("bosses.id", ondelete="CASCADE"), index=True)
     message_id: Mapped[str] = mapped_column(String(255))
     processed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+class BossModel(Base):
+    __tablename__ = "bosses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(255))
+    mail_password: Mapped[str] = mapped_column(String(255), default="")
+    tone_of_voice: Mapped[str] = mapped_column(Text, default="Деловой, краткий, без воды")
+    extra_instructions: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
