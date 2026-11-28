@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     timezone: str = "Europe/Moscow"
     db: DatabaseSettings = Field(default_factory=DatabaseSettings)
     mail: MailSettings = Field(default_factory=MailSettings)
+    openai_key: str = os.getenv("OPENAI_API_KEY")
 
     model_config = SettingsConfigDict(
         extra="ignore",
