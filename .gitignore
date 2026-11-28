@@ -37,3 +37,10 @@ temp/
 *.swp
 .DS_Store
 Thumbs.db
+# Telemost
+browser-profile/
+logs/
+
+# Telemost
+browser-profile/
+logs/

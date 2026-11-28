@@ -6,3 +6,7 @@ asyncpg>=0.30.0
 apscheduler>=3.10.4
 icalendar>=6.0.0
 tzdata
+numpy
+sounddevice
+openai
+playwright

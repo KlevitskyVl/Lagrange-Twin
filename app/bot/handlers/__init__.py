@@ -1,6 +1,6 @@
 from aiogram import Router
 
-from app.bot.handlers import edits, extras, morning, protocols, setup
+from app.bot.handlers import edits, extras, morning, protocols, setup, telemost
 
 
 def get_root_router() -> Router:
@@ -10,4 +10,5 @@ def get_root_router() -> Router:
     root.include_router(morning.router)
     root.include_router(protocols.router)
     root.include_router(extras.router)
+    root.include_router(telemost.router)
     return root
