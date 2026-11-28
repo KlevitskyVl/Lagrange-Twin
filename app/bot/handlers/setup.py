@@ -40,12 +40,12 @@ def _is_valid_email(value: str) -> bool:
     return bool(EMAIL_RE.match(value)) and ".." not in value
 
 
-def _back_kb() -> InlineKeyboardMarkup:
+def _back_kb(label: str = "◀️ Назад в меню настроек") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="◀️ Назад в меню настроек",
+                    text=label,
                     callback_data=SetupMenuCb(action="back").pack(),
                 )
             ]
@@ -53,41 +53,70 @@ def _back_kb() -> InlineKeyboardMarkup:
     )
 
 
-def _tone_kb() -> InlineKeyboardMarkup:
+def _skip_kb(skip_action: str, skip_text: str = "⏭ Пропустить") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="💼 Деловой и структурированный",
-                    callback_data=SetupToneCb(preset="formal").pack(),
+                    text=skip_text,
+                    callback_data=SetupMenuCb(action=skip_action).pack(),
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text="⚡ Краткий и тезисный",
-                    callback_data=SetupToneCb(preset="brief").pack(),
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="🤝 Дружелюбный (для команды)",
-                    callback_data=SetupToneCb(preset="friendly").pack(),
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="✍️ Свой вариант",
-                    callback_data=SetupToneCb(preset="custom").pack(),
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="◀️ Назад в меню настроек",
+                    text="⚙️ В меню настроек",
                     callback_data=SetupMenuCb(action="back").pack(),
                 )
             ],
         ]
     )
+
+
+def _tone_kb(onboarding: bool = False) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(
+                text="💼 Деловой и структурированный",
+                callback_data=SetupToneCb(preset="formal").pack(),
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="⚡ Краткий и тезисный",
+                callback_data=SetupToneCb(preset="brief").pack(),
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="🤝 Дружелюбный (для команды)",
+                callback_data=SetupToneCb(preset="friendly").pack(),
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="✍️ Свой вариант",
+                callback_data=SetupToneCb(preset="custom").pack(),
+            )
+        ],
+    ]
+    if onboarding:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="⏭ Пропустить (оставить по умолчанию)",
+                    callback_data=SetupMenuCb(action="skip_tone").pack(),
+                )
+            ]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="⚙️ В меню настроек" if onboarding else "◀️ Назад в меню настроек",
+                callback_data=SetupMenuCb(action="back").pack(),
+            )
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def _menu_kb() -> InlineKeyboardMarkup:
@@ -121,6 +150,100 @@ def _menu_kb() -> InlineKeyboardMarkup:
             ],
         ]
     )
+
+
+async def _ask_wizard_step(message: Message, state: FSMContext, step: str) -> None:
+    """Отправляет очередной вопрос анкеты первичной настройки."""
+    if step == "name":
+        await state.set_state(SetupStates.name)
+        await message.answer(
+            "Шаг 1/5 · 👤 Как подписывать письма и протоколы от вашего имени?\n\n"
+            "На что это влияет:\n"
+            "• В письмах партнёрам: «С уважением, Иван Петрович»\n"
+            "• В протоколах и ответах команде: «Утвердил: Иван»\n\n"
+            "Отправьте желаемое имя ответным сообщением:",
+            reply_markup=_back_kb("⚙️ Настроить вручную через меню"),
+        )
+        return
+
+    if step == "email":
+        await state.set_state(SetupStates.email)
+        await message.answer(
+            "Шаг 2/5 · 📧 Укажите рабочий email руководителя (например: ivan.petrov@company.ru).\n\n"
+            "На что это влияет:\n"
+            "• Этот ящик агент отслеживает по почтовым правилам\n"
+            "• На него приходят копии протоколов и .ics-приглашения в Outlook",
+            reply_markup=_back_kb("⚙️ В меню настроек"),
+        )
+        return
+
+    if step == "tone":
+        await state.set_state(SetupStates.tone)
+        await message.answer(
+            "Шаг 3/5 · 🎭 Выберите стиль общения или напишите свой вариант.\n\n"
+            "Примеры ответа на письмо о согласовании счёта:\n"
+            "• 💼 Деловой: «Добрый день! Счёт проверил и согласовал, передаю в оплату. Прошу прислать подтверждение до 18:00.»\n"
+            "• ⚡ Краткий: «Согласовано. В оплату сегодня, статус к 18:00.»\n"
+            "• 🤝 Дружелюбный: «Привет! Всё ок, счёт согласовал, запускай в оплату. Маякни, как пройдёт.»",
+            reply_markup=_tone_kb(onboarding=True),
+        )
+        return
+
+    if step == "auto":
+        await state.set_state(SetupStates.auto_rule)
+        await message.answer(
+            "Шаг 4/5 · 🤖 На какие письма отвечать автоматически без вашего участия?\n\n"
+            "Примеры правил:\n"
+            "• «Запросы статусов от внутренних команд и подтверждения типовых встреч»\n"
+            "• «Вопросы по регламентам и стандартным SLA»\n\n"
+            "Напишите правило или нажмите «Пропустить»:",
+            reply_markup=_skip_kb("skip_auto"),
+        )
+        return
+
+    if step == "escalate":
+        await state.set_state(SetupStates.escalate_rule)
+        await message.answer(
+            "Шаг 5/5 · 🚨 Какие письма обязательно присылать вам на согласование?\n\n"
+            "Примеры правил:\n"
+            "• «Договоры, бюджеты, счета и скидки выше 10%»\n"
+            "• «Кадровые вопросы, эскалации от партнёров и пометка СРОЧНО»\n\n"
+            "Напишите правило или нажмите «Пропустить и завершить»:",
+            reply_markup=_skip_kb("skip_escalate", "⏭ Пропустить и завершить"),
+        )
+
+
+async def _activate_from_draft(telegram_id: int, state: FSMContext) -> bool:
+    """Создаёт профиль и правила в БД из черновика FSM, если заполнены имя и email."""
+    draft = await state.get_data()
+    if not (draft.get("name") and draft.get("email")):
+        return False
+
+    async with async_session_factory() as session:
+        repo = Repository(session)
+        new_boss = await repo.upsert_boss(
+            telegram_id=telegram_id,
+            name=draft["name"],
+            email=draft["email"],
+            tone_of_voice=draft.get("tone") or DEFAULT_TONE,
+        )
+        for rule in draft.get("auto_rules", []):
+            await repo.add_mail_rule(new_boss.id, rule, EmailAction.AUTO_APPROVE)
+        for rule in draft.get("escalate_rules", []):
+            await repo.add_mail_rule(new_boss.id, rule, EmailAction.ESCALATE_TO_BOSS)
+
+    await state.clear()
+    return True
+
+
+async def _finish_onboarding(message: Message, telegram_id: int, state: FSMContext) -> None:
+    activated = await _activate_from_draft(telegram_id, state)
+    text, kb = await _render_menu(telegram_id, state)
+    if activated:
+        prefix = "🎉 Профиль создан и активирован! Можно донастроить пункты ниже или сразу запустить /demo."
+    else:
+        prefix = "Анкета завершена. Для активации профиля осталось указать имя и email."
+    await message.answer(f"{prefix}\n\n{text}", reply_markup=kb)
 
 
 async def _render_menu(telegram_id: int, state: FSMContext) -> tuple[str, InlineKeyboardMarkup]:
@@ -246,7 +369,7 @@ async def cmd_start(message: Message) -> None:
     else:
         await message.answer(
             "Профиль руководителя ещё не настроен.\n"
-            "Запусти /setup, чтобы указать почту, стиль ответов и правила разбора писем."
+            "Запусти /setup — пройдём быструю анкету из 5 вопросов."
         )
 
 
@@ -255,7 +378,18 @@ async def cmd_setup(message: Message, state: FSMContext) -> None:
     if not message.from_user:
         return
 
+    async with async_session_factory() as session:
+        boss = await Repository(session).get_boss_by_tg(message.from_user.id)
+
     await state.clear()
+
+    # Неактивированному пользователю сразу запускаем анкету из 5 шагов
+    if not boss:
+        await state.update_data(onboarding=True)
+        await message.answer("👋 Быстрая настройка профиля — 5 коротких вопросов (можно пропустить необязательные).")
+        await _ask_wizard_step(message, state, "name")
+        return
+
     text, kb = await _render_menu(message.from_user.id, state)
     await message.answer(text, reply_markup=kb)
 
@@ -268,11 +402,43 @@ async def cb_setup_menu(
 ) -> None:
     action = callback_data.action
 
+    # Пропуски шагов во время анкеты
+    if action == "skip_tone":
+        await state.update_data(tone=DEFAULT_TONE)
+        if callback.message:
+            await _ask_wizard_step(callback.message, state, "auto")
+        await callback.answer("Оставлен стиль по умолчанию")
+        return
+
+    if action == "skip_auto":
+        if callback.message:
+            await _ask_wizard_step(callback.message, state, "escalate")
+        await callback.answer("Пропущено")
+        return
+
+    if action == "skip_escalate":
+        if callback.message:
+            await _finish_onboarding(callback.message, callback.from_user.id, state)
+        await callback.answer("Готово")
+        return
+
     if action == "back":
+        data = await state.get_data()
+        was_onboarding = data.get("onboarding", False)
+        await state.update_data(onboarding=False)
         await state.set_state(None)
+
+        # Если имя и email уже ввели до выхода в меню — сразу активируем профиль
+        activated = False
+        if was_onboarding:
+            activated = await _activate_from_draft(callback.from_user.id, state)
+
         text, kb = await _render_menu(callback.from_user.id, state)
         if callback.message:
-            await callback.message.answer(text, reply_markup=kb)
+            if activated:
+                await callback.message.answer(f"🎉 Профиль создан и активирован!\n\n{text}", reply_markup=kb)
+            else:
+                await callback.message.answer(text, reply_markup=kb)
         await callback.answer()
         return
 
@@ -313,7 +479,7 @@ async def cb_setup_menu(
             "• 🤝 Дружелюбный: «Привет! Всё ок, счёт согласовал, запускай в оплату. Маякни, как пройдёт.»"
         )
         if callback.message:
-            await callback.message.answer(prompt, reply_markup=_tone_kb())
+            await callback.message.answer(prompt, reply_markup=_tone_kb(onboarding=False))
         await callback.answer()
         return
 
@@ -393,18 +559,30 @@ async def cb_setup_tone_preset(
     callback_data: SetupToneCb,
     state: FSMContext,
 ) -> None:
+    data = await state.get_data()
+    onboarding = data.get("onboarding", False)
+
     if callback_data.preset == "custom":
         await state.set_state(SetupStates.tone)
+        kb = _skip_kb("skip_tone", "⏭ Пропустить") if onboarding else _back_kb()
         if callback.message:
             await callback.message.answer(
                 "✍️ Опиши свой стиль общения ответным сообщением.\n\n"
                 "Пример: «На вы, без канцеляризмов, не длиннее 3 предложений, всегда фиксировать дедлайн»",
-                reply_markup=_back_kb(),
+                reply_markup=kb,
             )
         await callback.answer()
         return
 
     tone = TONE_PRESETS.get(callback_data.preset, DEFAULT_TONE)
+
+    if onboarding:
+        await state.update_data(tone=tone)
+        if callback.message:
+            await _ask_wizard_step(callback.message, state, "auto")
+        await callback.answer("Стиль сохранён")
+        return
+
     status = await _save_value(callback.from_user.id, state, tone=tone)
     text, kb = await _render_menu(callback.from_user.id, state)
     if callback.message:
@@ -419,6 +597,12 @@ async def setup_name(message: Message, state: FSMContext) -> None:
     name = (message.text or "").strip()
     if len(name) < 2:
         await message.answer("Имя слишком короткое. Укажите, как к вам обращаться:")
+        return
+
+    data = await state.get_data()
+    if data.get("onboarding"):
+        await state.update_data(name=name)
+        await _ask_wizard_step(message, state, "email")
         return
 
     status = await _save_value(message.from_user.id, state, name=name)
@@ -438,6 +622,12 @@ async def setup_email(message: Message, state: FSMContext) -> None:
         )
         return
 
+    data = await state.get_data()
+    if data.get("onboarding"):
+        await state.update_data(email=email)
+        await _ask_wizard_step(message, state, "tone")
+        return
+
     status = await _save_value(message.from_user.id, state, email=email)
     text, kb = await _render_menu(message.from_user.id, state)
     await message.answer(f"{status}\n\n{text}", reply_markup=kb)
@@ -452,6 +642,12 @@ async def setup_tone(message: Message, state: FSMContext) -> None:
         await message.answer("Опиши стиль чуть подробнее или выбери один из пресетов выше:")
         return
 
+    data = await state.get_data()
+    if data.get("onboarding"):
+        await state.update_data(tone=tone)
+        await _ask_wizard_step(message, state, "auto")
+        return
+
     status = await _save_value(message.from_user.id, state, tone=tone)
     text, kb = await _render_menu(message.from_user.id, state)
     await message.answer(f"{status}\n\n{text}", reply_markup=kb)
@@ -462,6 +658,16 @@ async def setup_auto_rule(message: Message, state: FSMContext) -> None:
     if not message.from_user:
         return
     rule = (message.text or "").strip()
+    if not rule:
+        return
+
+    data = await state.get_data()
+    if data.get("onboarding"):
+        rules = [*data.get("auto_rules", []), rule]
+        await state.update_data(auto_rules=rules)
+        await _ask_wizard_step(message, state, "escalate")
+        return
+
     status = await _save_value(message.from_user.id, state, auto_rule=rule)
     text, kb = await _render_menu(message.from_user.id, state)
     await message.answer(f"{status}\n\n{text}", reply_markup=kb)
@@ -472,6 +678,16 @@ async def setup_escalate_rule(message: Message, state: FSMContext) -> None:
     if not message.from_user:
         return
     rule = (message.text or "").strip()
+    if not rule:
+        return
+
+    data = await state.get_data()
+    if data.get("onboarding"):
+        rules = [*data.get("escalate_rules", []), rule]
+        await state.update_data(escalate_rules=rules)
+        await _finish_onboarding(message, message.from_user.id, state)
+        return
+
     status = await _save_value(message.from_user.id, state, escalate_rule=rule)
     text, kb = await _render_menu(message.from_user.id, state)
     await message.answer(f"{status}\n\n{text}", reply_markup=kb)

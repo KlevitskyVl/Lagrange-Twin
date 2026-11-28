@@ -1,116 +1,71 @@
-import os
+import email
+import imaplib
+from email.header import decode_header
 
-from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
-from google.auth.transport.requests import Request
-from googleapiclient.discovery import build
-import base64
-from email.utils import parseaddr
 from langchain.tools import tool
 
-SCOPES = [
-    "https://www.googleapis.com/auth/gmail.readonly"
-]
+from app.core.config import settings
 
-def get_gmail_service():
-    creds = None
 
-    if os.path.exists("token.json"):
-        creds = Credentials.from_authorized_user_file(
-            "token.json", SCOPES
-        )
-
-    if not creds or not creds.valid:
-        if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
+def _decode_str(value: str | None) -> str:
+    if not value:
+        return ""
+    parts = []
+    for chunk, enc in decode_header(value):
+        if isinstance(chunk, bytes):
+            parts.append(chunk.decode(enc or "utf-8", errors="replace"))
         else:
-            flow = InstalledAppFlow.from_client_secrets_file(
-                "credentials.json", SCOPES
-            )
-            creds = flow.run_local_server(port=0)
-
-        with open("token.json", "w") as token:
-            token.write(creds.to_json())
-
-    return build("gmail", "v1", credentials=creds)
+            parts.append(chunk)
+    return "".join(parts)
 
 
-gmail_service = get_gmail_service()
+def _extract_body(msg: email.message.Message) -> str:
+    if msg.is_multipart():
+        for part in msg.walk():
+            if part.get_content_type() == "text/plain" and not part.get_filename():
+                payload = part.get_payload(decode=True)
+                if payload:
+                    charset = part.get_content_charset() or "utf-8"
+                    return payload.decode(charset, errors="replace").strip()
+        return ""
 
+    payload = msg.get_payload(decode=True)
+    if not payload:
+        return ""
+    charset = msg.get_content_charset() or "utf-8"
+    return payload.decode(charset, errors="replace").strip()
 
-def extract_email_body(payload):
-
-    mime_type = payload.get("mimeType", "")
-
-    if mime_type == "text/plain":
-        data = payload.get("body", {}).get("data")
-
-        if data:
-            decoded = base64.urlsafe_b64decode(
-                data + "=" * (-len(data) % 4)
-            )
-            return decoded.decode("utf-8", errors="replace")
-
-    for part in payload.get("parts", []):
-        body = extract_email_body(part)
-        if body:
-            return body
-
-    return ""
 
 @tool
-def read_inbox() -> list:
-    limit = 80
+def read_inbox(limit: int = 5) -> str:
+    """Read the latest emails from the inbox."""
+    try:
+        with imaplib.IMAP4_SSL(settings.mail.imap_host) as mail:
+            mail.login(settings.mail.smtp_user, settings.mail.smtp_password)
+            mail.select("INBOX")
 
+            _, data = mail.search(None, "ALL")
+            ids = data[0].split()
+            if not ids:
+                return "Inbox is empty."
 
-    response = (
-        gmail_service.users()
-        .messages()
-        .list(
-            userId="me",
-            labelIds=["INBOX"],
-            q="is:unread",
-            maxResults=limit
-        )
-        .execute()
-    )
+            output: list[str] = []
+            for msg_id in ids[-limit:][::-1]:
+                _, msg_data = mail.fetch(msg_id, "(RFC822)")
+                raw = msg_data[0][1]
+                if not isinstance(raw, bytes):
+                    continue
 
-    message_ids = response.get("messages", [])
+                msg = email.message_from_bytes(raw)
+                sender = _decode_str(msg.get("From"))
+                subject = _decode_str(msg.get("Subject")) or "(без темы)"
+                date = msg.get("Date", "")
+                body = _extract_body(msg)[:500]
 
-    emails = []
+                output.append(
+                    f"From: {sender}\nDate: {date}\nSubject: {subject}\n\n{body}"
+                )
 
-    for item in message_ids:
-        msg = (
-            gmail_service.users()
-            .messages()
-            .get(
-                userId="me",
-                id=item["id"],
-                format="full"
-            )
-            .execute()
-        )
-
-        payload = msg.get("payload", {})
-        headers = payload.get("headers", [])
-
-        header_map = {
-            h["name"].lower(): h["value"]
-            for h in headers
-        }
-
-        sender = header_map.get("from", "Unknown")
-        subject = header_map.get("subject", "No subject")
-        date = header_map.get("date", "Unknown")
-
-        emails.append({
-            "id": item["id"],
-            "sender": sender,
-            "subject": subject,
-            "date": date,
-            "body": extract_email_body(payload)[:5000]
-        })
-
-    return emails
-
-
+            return "\n\n---\n\n".join(output) if output else "No readable emails found."
+    except Exception as exc:
+        return f"Failed to read inbox: {exc}"

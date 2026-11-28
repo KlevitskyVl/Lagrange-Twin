@@ -1,21 +1,35 @@
 from langchain.agents import create_agent
-from langchain.agents.middleware import (HumanInTheLoopMiddleware)
+from langchain.agents.middleware import HumanInTheLoopMiddleware
 from langgraph.checkpoint.postgres import PostgresSaver
-from core.config import settings
-from tools import read_inbox, send_email, rag
+from psycopg_pool import ConnectionPool
 
-with PostgresSaver.from_conn_string(settings.database_url) as checkpointer:
-    checkpointer.setup()
+from app.core.config import settings
+from app.ml.tools import rag, read_inbox, send_email
 
-    agent = create_agent(
-        model="",
-        tools=[read_inbox.read_inbox, send_email.send_email, rag.search_corporate_documents],
-        middleware=[
-            HumanInTheLoopMiddleware(
-                interrupt_on={
-                    "send_email": True
-                }
-            )
-        ],
-        checkpointer=checkpointer,
-    )  
+db_url = settings.database_url.replace("postgresql+asyncpg://", "postgresql://")
+
+pool = ConnectionPool(
+    conninfo=db_url,
+    max_size=10,
+    kwargs={"autocommit": True, "prepare_threshold": 0},
+)
+
+checkpointer = PostgresSaver(pool)
+checkpointer.setup()
+
+agent = create_agent(
+    model="openai:gpt-4.1-mini",
+    tools=[
+        read_inbox.read_inbox,
+        send_email.send_email,
+        rag.search_corporate_documents,
+    ],
+    middleware=[
+        HumanInTheLoopMiddleware(
+            interrupt_on={
+                "send_email": True,
+            }
+        )
+    ],
+    checkpointer=checkpointer,
+)

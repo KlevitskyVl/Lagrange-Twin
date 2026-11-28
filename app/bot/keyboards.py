@@ -52,3 +52,24 @@ def protocol_kb(protocol_id: int) -> InlineKeyboardMarkup:
             ],
         ]
     )
+
+class AgentActionCb(CallbackData, prefix="ag_act"):
+    action: str  # "approve" | "reject"
+    count: int   # сколько action_requests внутри интеррапта
+
+
+def agent_confirm_kb(count: int = 1) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ Подтвердить",
+                    callback_data=AgentActionCb(action="approve", count=count).pack(),
+                ),
+                InlineKeyboardButton(
+                    text="❌ Отклонить",
+                    callback_data=AgentActionCb(action="reject", count=count).pack(),
+                ),
+            ]
+        ]
+    )
