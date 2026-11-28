@@ -3,7 +3,6 @@ import base64
 import json
 from datetime import datetime
 from pathlib import Path
-from core.config import settings
 
 from openai import AsyncOpenAI
 
@@ -26,11 +25,15 @@ INSTRUCTIONS = f"""
 
 
 class RealtimeBot:
-    def __init__(self, audio: AudioIO):
-        self.client = AsyncOpenAI(api_key=settings.openai_key)
+    def __init__(self, audio: AudioIO, log_path: Path | None = None):
+        self.client = AsyncOpenAI(api_key=get_openai_api_key())
         self.audio = audio
-        Path(LOG_DIR).mkdir(parents=True, exist_ok=True)
-        self.log_path = Path(LOG_DIR) / f"meeting-{datetime.now():%Y%m%d-%H%M%S}.jsonl"
+        if log_path is None:
+            Path(LOG_DIR).mkdir(parents=True, exist_ok=True)
+            self.log_path = Path(LOG_DIR) / f"meeting-{datetime.now():%Y%m%d-%H%M%S}.jsonl"
+        else:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            self.log_path = log_path
 
     def log(self, kind: str, text: str):
         with self.log_path.open("a", encoding="utf-8") as f:

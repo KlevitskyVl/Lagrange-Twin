@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from pathlib import Path
 
 from .audio_io import AudioIO
 from .config import INPUT_DEVICE, OUTPUT_DEVICE, SAMPLE_RATE
@@ -9,7 +10,7 @@ from .telemost import open_meeting, watch_meeting_exit
 logger = logging.getLogger(__name__)
 
 
-async def start_conference(link: str) -> None:
+async def start_conference(link: str, log_path: Path | None = None) -> None:
     playwright = None
     browser = None
     audio = None
@@ -24,7 +25,7 @@ async def start_conference(link: str) -> None:
             browser, page = result
 
         audio = AudioIO(SAMPLE_RATE, INPUT_DEVICE, OUTPUT_DEVICE)
-        realtime_bot = RealtimeBot(audio)
+        realtime_bot = RealtimeBot(audio, log_path=log_path)
 
         bot_task = asyncio.create_task(realtime_bot.run(), name="telemost_realtime")
         exit_task = asyncio.create_task(watch_meeting_exit(page), name="telemost_exit")

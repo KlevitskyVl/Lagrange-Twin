@@ -1,10 +1,10 @@
-# app/main.py
 import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher
 
 from app.bot.handlers import get_root_router
+from app.bot.notifier import BotNotifier
 from app.core.config import settings
 from app.core.contracts import MockAIAgent
 from app.db.session import init_db
@@ -29,12 +29,13 @@ async def main() -> None:
 
     dp.include_router(get_root_router())
     dp["agent"] = MockAIAgent()
+    dp["notifier"] = BotNotifier(bot)
     dp["telemost"] = telemost_manager
 
     try:
         await dp.start_polling(bot)
     finally:
-        await telemost_manager.stop()
+        await telemost_manager.stop(run_on_finish=False)
         await bot.session.close()
 
 
